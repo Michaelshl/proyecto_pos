@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 @Data
 @Builder
 public class VentaResumenResponse {
-    private String numeroFactura;
+    private Long numeroFactura;
     private LocalDateTime fecha;
     private String estado;
     private BigDecimal total;

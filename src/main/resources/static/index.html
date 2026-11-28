@@ -510,6 +510,7 @@
           <tbody id="tabla-venta"></tbody>
         </table>
         <p id="ven-total" style="margin:14px 0;font-size:18px;font-weight:bold"></p>
+        <div id="ven-qr"></div>
         <button class="btn-primary" id="btn-registrar-venta" onclick="registrarVenta()">Registrar venta</button>
         <button class="btn-danger" id="btn-cancelar-venta" style="margin-left:8px" onclick="cancelarVenta()">Cancelar venta</button>
         <button class="btn-primary no-imprimir" id="btn-imprimir-venta" style="display:none" onclick="imprimirZona('ven-curso')">Imprimir factura</button>
@@ -521,9 +522,9 @@
   <!-- BUSCAR VENTAS (RF-030 y base del RF-031) -->
     <div class="card subpanel" id="s-ven-buscar">
       <h2>Buscar Ventas</h2>
-      <p class="nota">Escriba los últimos dígitos de la factura o el documento del cliente; si no los tiene, busque por fecha o por producto.</p>
+      <p class="nota">Escriba los 4 últimos dígitos de la factura o el documento del cliente; si no los tiene, busque por fecha o por producto.</p>
       <div class="form-row">
-        <input id="vb-texto" placeholder="Últimos dígitos de la factura o documento del cliente" />
+        <input id="vb-texto" placeholder="4 últimos dígitos de la factura o documento del cliente" />
         <input id="vb-producto" placeholder="Producto (código o nombre)" />
       </div>
       <div class="form-row">
@@ -1586,7 +1587,7 @@
   }
 
   // ---------- Ventas ----------
-  // La venta en curso es un borrador con su propio número (B-000001). La factura (F-000001) solo se asigna al
+  // La venta en curso es un borrador con un número corto que no se muestra. El número de factura solo se asigna al
   // registrarla. Un borrador que se cancela, o del que se sale sin registrar, se borra: no interesa conservarlo.
   let borradorActual = null;
   let clienteSinRegistro = false;   // el documento escrito no es de un cliente registrado
@@ -1640,6 +1641,7 @@
         </tr>`).join('');
     }
     document.getElementById('ven-total').textContent = 'Total: ' + dinero.format(v.total);
+    document.getElementById('ven-qr').innerHTML = htmlQr(v);
   }
 
   // Los datos del contacto de pedido solo se piden en una nota de pedido sin cliente registrado.
@@ -1878,15 +1880,16 @@
       </tr>`).join('');
   }
 
-  // RF-032: la factura de una venta registrada o anulada. Se imprime solo esta zona. Una anulada lo dice con su motivo;
+  // RF-032: la factura de una venta registrada o anulada. Se imprime solo esta zona. Una anulada lo dice; la fecha, quién
+  // y el motivo, y el cajero que hizo la venta, se ven en pantalla pero no se imprimen (al cliente no le sirven);
   // el administrador ve, en una registrada, el formulario para anularla (RF-029).
   function htmlFactura(v) {
     const filas = v.lineas.map(l => `<tr><td>${l.linea}</td><td>${esc(l.productoCodigo)}</td><td>${esc(l.productoNombre)}</td>
       <td>${l.cantidad}</td><td>${dinero.format(l.precioUnitario)}</td><td>${dinero.format(l.subtotal)}</td></tr>`).join('');
     const anulada = v.estado === 'ANULADA';
     const aviso = anulada
-      ? `<p style="color:#c0392b;font-weight:bold">FACTURA ANULADA el ${esc(new Date(v.fechaAnulacion).toLocaleString('es-CO'))}
-         por ${esc(v.anuladoPor || '')}. Motivo: ${esc(v.motivoAnulacion || '')}</p>` : '';
+      ? `<p style="color:#c0392b;font-weight:bold">FACTURA ANULADA<span class="no-imprimir"> el ${esc(new Date(v.fechaAnulacion).toLocaleString('es-CO'))}
+         por ${esc(v.anuladoPor || '')}. Motivo: ${esc(v.motivoAnulacion || '')}</span></p>` : '';
     const anular = rolActual === 'ADMIN' && v.estado === 'REGISTRADA'
       ? `<div class="form-row no-imprimir" style="margin-top:14px">
            <input id="an-motivo" placeholder="Motivo de la anulación (mínimo 5 caracteres)" maxlength="500" />
@@ -1897,15 +1900,24 @@
       <table class="ficha">
         <tr><th>Estado</th><td>${esc(v.estado)}</td></tr>
         <tr><th>Fecha</th><td>${esc(new Date(v.fecha).toLocaleString('es-CO'))}</td></tr>
-        <tr><th>Cajero</th><td>${esc(v.cajeroCedula)}</td></tr>
+        <tr class="no-imprimir"><th>Cajero</th><td>${esc(v.cajeroCedula)}</td></tr>
         <tr><th>Cliente</th><td>${infoCliente(v)}</td></tr>
       </table>
       <table style="margin-top:16px"><thead><tr><th>Línea</th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead>
         <tbody>${filas || '<tr><td colspan="6" style="text-align:center;color:#999">Sin productos</td></tr>'}</tbody></table>
       <p style="margin:14px 0;font-size:18px;font-weight:bold">Total: ${dinero.format(v.total)}</p>
+      ${htmlQr(v)}
       <button class="btn-primary no-imprimir" onclick="imprimirZona('zona-factura')">Imprimir factura</button>
       ${anular}
     </div>`;
+  }
+
+  // El QR de la factura (lo genera el servidor): número, fecha y total. No es el de la factura electrónica.
+  function htmlQr(v) {
+    if (!v.qr) return '';
+    return `<figure style="margin:0 0 14px;width:160px;text-align:center">
+      <img src="${escAttr(v.qr)}" width="160" height="160" alt="Código QR con el número, la fecha y el total de la factura" />
+      <figcaption style="font-size:12px;color:#666">Referencia interna</figcaption></figure>`;
   }
 
   // Imprime solo la zona indicada (la regla @media print oculta el resto de la página).

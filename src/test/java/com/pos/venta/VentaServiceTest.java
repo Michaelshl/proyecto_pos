@@ -49,12 +49,12 @@ class VentaServiceTest {
     @BeforeEach
     void setUp() {
         service = new VentaService(ventaRepository, detalleRepository, consecutivoRepository,
-                productoRepository, clienteRepository, contactoRepository);
+                productoRepository, clienteRepository, contactoRepository, "32", "763531");
     }
 
     // ---- datos de prueba ----
 
-    private Venta venta(String numero, String estado, String cajero) {
+    private Venta venta(long numero, String estado, String cajero) {
         Venta v = new Venta();
         v.setNumeroFactura(numero);
         v.setFecha(LocalDateTime.now());
@@ -66,7 +66,7 @@ class VentaServiceTest {
     }
 
     private Venta borrador(String cajero) {
-        return venta("B-000001", "EN_PROCESO", cajero);
+        return venta(1L, "EN_PROCESO", cajero);
     }
 
     private Producto producto(String codigo, int stock, boolean activo, String precio) {
@@ -80,7 +80,7 @@ class VentaServiceTest {
         return p;
     }
 
-    private DetalleVenta linea(String numero, int n, String codigo, int cantidad, String precio) {
+    private DetalleVenta linea(long numero, int n, String codigo, int cantidad, String precio) {
         DetalleVenta d = new DetalleVenta();
         d.setId(new DetalleVentaId(numero, n));
         d.setProductoCodigo(codigo);
@@ -138,6 +138,35 @@ class VentaServiceTest {
         return HttpStatus.valueOf(e.getStatusCode().value()).value();
     }
 
+    // ---- número de factura ----
+
+    private Long facturaTrasRegistrar(long ultimoConsecutivo) {
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L))
+                .thenReturn(List.of(linea(1L, 1, "P001", 1, "5500.00")));
+        when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 5, true, "5500.00")));
+        when(consecutivoRepository.bloquear("FACTURA"))
+                .thenReturn(Optional.of(consecutivo("FACTURA", ultimoConsecutivo)));
+        when(detalleRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        return service.registrar(1L, "1001", false).getNumeroFactura();
+    }
+
+    @Test
+    void laPrimeraFacturaLlevaTiendaCodigoPostalYCuatroDigitos() {
+        assertEquals(327635310001L, facturaTrasRegistrar(0));
+    }
+
+    @Test
+    void despuesDe9999ElNumeroCreceSinReiniciarse() {
+        assertEquals(3276353110000L, facturaTrasRegistrar(9999));
+    }
+
+    @Test
+    void unaTiendaOCodigoPostalMalConfiguradoNoDejaArrancar() {
+        assertThrows(IllegalStateException.class, () -> new VentaService(ventaRepository, detalleRepository,
+                consecutivoRepository, productoRepository, clienteRepository, contactoRepository, "32", "76A531"));
+    }
+
     // ---- RF-025 crear el borrador ----
 
     @Test
@@ -147,7 +176,7 @@ class VentaServiceTest {
 
         VentaResponse r = service.crear(new VentaCrearRequest(), "1001", false);
 
-        assertEquals("B-000042", r.getNumeroFactura());
+        assertEquals(42L, r.getNumeroFactura());
         assertEquals("EN_PROCESO", r.getEstado());
         assertEquals(42L, c.getUltimoValor());
         verify(consecutivoRepository, never()).bloquear("FACTURA");
@@ -166,7 +195,7 @@ class VentaServiceTest {
 
         VentaResponse r = service.crear(request, "1001", false);
 
-        assertEquals("B-000001", r.getNumeroFactura());
+        assertEquals(1L, r.getNumeroFactura());
         assertTrue(r.getConsumidorFinal());
         assertEquals("Consumidor final", r.getClienteNombre());
         assertEquals("222222222222", r.getClienteDocumento());
@@ -360,17 +389,17 @@ class VentaServiceTest {
         Venta v = borrador("1001");
         v.setClienteDocumento("1010101010");
         v.setEsPedido(true);
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(v));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(v));
         when(clienteRepository.findById("1010101010")).thenReturn(Optional.of(cliente("1010101010")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of());
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of());
 
-        VentaResponse cajero = service.consultar("B-000001", "1001", false);
+        VentaResponse cajero = service.consultar(1L, "1001", false);
         assertEquals("Ana Torres", cajero.getClienteNombre());
         assertEquals("an****es@correo.test", cajero.getClienteCorreo());
         assertEquals("315*******", cajero.getClienteTelefono());
         assertEquals("Calle 10***", cajero.getClienteDireccion());
 
-        VentaResponse admin = service.consultar("B-000001", "9999", true);
+        VentaResponse admin = service.consultar(1L, "9999", true);
         assertEquals("ana.torres@correo.test", admin.getClienteCorreo());
         assertEquals("3150245878", admin.getClienteTelefono());
         assertEquals("Calle 10 # 5-20, Cali", admin.getClienteDireccion());
@@ -380,11 +409,11 @@ class VentaServiceTest {
     void sinNotaDePedidoNoSeEnviaTelefonoNiDireccion() {
         Venta v = borrador("1001");
         v.setClienteDocumento("1010101010");
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(v));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(v));
         when(clienteRepository.findById("1010101010")).thenReturn(Optional.of(cliente("1010101010")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of());
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of());
 
-        VentaResponse admin = service.consultar("B-000001", "9999", true);
+        VentaResponse admin = service.consultar(1L, "9999", true);
 
         assertNotNull(admin.getClienteCorreo());
         assertNull(admin.getClienteTelefono());
@@ -393,20 +422,20 @@ class VentaServiceTest {
 
     @Test
     void unCajeroNoConsultaLaVentaDeOtro() {
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(venta("F-000001", "REGISTRADA", "1001")));
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(venta(327635310001L, "REGISTRADA", "1001")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.consultar("F-000001", "2002", false));
+                () -> service.consultar(327635310001L, "2002", false));
 
         assertEquals(404, estado(e));
     }
 
     @Test
     void unaVentaInexistenteDa404() {
-        when(ventaRepository.findById("F-999999")).thenReturn(Optional.empty());
+        when(ventaRepository.findById(327635319999L)).thenReturn(Optional.empty());
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.consultar("F-999999", "1001", true));
+                () -> service.consultar(327635319999L, "1001", true));
 
         assertEquals(404, estado(e));
     }
@@ -415,12 +444,12 @@ class VentaServiceTest {
 
     @Test
     void agregarUnProductoNuevoGuardaLaLineaConElPrecioDelMomento() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 10, true, "5500.00")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of());
-        when(detalleRepository.ultimaLinea("B-000001")).thenReturn(0);
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of());
+        when(detalleRepository.ultimaLinea(1L)).thenReturn(0);
 
-        VentaResponse r = service.agregarProducto("B-000001", pedido("P001", 2), "1001", false);
+        VentaResponse r = service.agregarProducto(1L, pedido("P001", 2), "1001", false);
 
         ArgumentCaptor<DetalleVenta> captor = ArgumentCaptor.forClass(DetalleVenta.class);
         verify(detalleRepository).save(captor.capture());
@@ -433,28 +462,28 @@ class VentaServiceTest {
 
     @Test
     void agregarElMismoProductoSumaLaCantidadEnLaMismaLinea() {
-        DetalleVenta existente = linea("B-000001", 1, "P001", 2, "5500.00");
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        DetalleVenta existente = linea(1L, 1, "P001", 2, "5500.00");
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 10, true, "6000.00")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of(existente));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of(existente));
 
-        VentaResponse r = service.agregarProducto("B-000001", pedido("P001", 3), "1001", false);
+        VentaResponse r = service.agregarProducto(1L, pedido("P001", 3), "1001", false);
 
         assertEquals(5, existente.getCantidad());
         // La línea conserva el precio con el que se agregó, aunque el producto ya cueste otra cosa.
         assertEquals(0, new BigDecimal("27500.00").compareTo(r.getTotal()));
-        verify(detalleRepository, never()).ultimaLinea(anyString());
+        verify(detalleRepository, never()).ultimaLinea(any());
         assertEquals(1, r.getLineas().size());
     }
 
     @Test
     void agregarMasDeLoQueHayAvisaPeroNoImpideAgregar() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 3, true, "5500.00")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of());
-        when(detalleRepository.ultimaLinea("B-000001")).thenReturn(0);
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of());
+        when(detalleRepository.ultimaLinea(1L)).thenReturn(0);
 
-        VentaResponse r = service.agregarProducto("B-000001", pedido("P001", 5), "1001", false);
+        VentaResponse r = service.agregarProducto(1L, pedido("P001", 5), "1001", false);
 
         assertEquals(1, r.getAdvertencias().size());
         assertTrue(r.getAdvertencias().get(0).contains("Stock insuficiente"));
@@ -463,11 +492,11 @@ class VentaServiceTest {
 
     @Test
     void agregarUnProductoInactivoDa400() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 10, false, "5500.00")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.agregarProducto("B-000001", pedido("P001", 1), "1001", false));
+                () -> service.agregarProducto(1L, pedido("P001", 1), "1001", false));
 
         assertEquals(400, estado(e));
         verify(detalleRepository, never()).save(any());
@@ -475,36 +504,36 @@ class VentaServiceTest {
 
     @Test
     void agregarUnProductoInexistenteDa404() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         when(productoRepository.findById("X")).thenReturn(Optional.empty());
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.agregarProducto("B-000001", pedido("X", 1), "1001", false));
+                () -> service.agregarProducto(1L, pedido("X", 1), "1001", false));
 
         assertEquals(404, estado(e));
     }
 
     @Test
     void soloQuienCreoElBorradorOUnAdminPuedeModificarlo() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.agregarProducto("B-000001", pedido("P001", 1), "2002", false));
+                () -> service.agregarProducto(1L, pedido("P001", 1), "2002", false));
         assertEquals(403, estado(e));
 
         // Un administrador sí puede: llega hasta buscar el producto (que aquí no existe).
         when(productoRepository.findById("P001")).thenReturn(Optional.empty());
         ResponseStatusException e2 = assertThrows(ResponseStatusException.class,
-                () -> service.agregarProducto("B-000001", pedido("P001", 1), "2002", true));
+                () -> service.agregarProducto(1L, pedido("P001", 1), "2002", true));
         assertEquals(404, estado(e2));
     }
 
     @Test
     void unaVentaYaRegistradaNoSeModifica() {
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(venta("F-000001", "REGISTRADA", "1001")));
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(venta(327635310001L, "REGISTRADA", "1001")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.agregarProducto("F-000001", pedido("P001", 1), "1001", false));
+                () -> service.agregarProducto(327635310001L, pedido("P001", 1), "1001", false));
 
         assertEquals(400, estado(e));
         verifyNoInteractions(productoRepository);
@@ -514,13 +543,13 @@ class VentaServiceTest {
 
     @Test
     void quitarUnaLineaRecalculaElTotal() {
-        DetalleVenta quitada = linea("B-000001", 1, "P001", 2, "5500.00");
-        DetalleVenta queda = linea("B-000001", 2, "P002", 1, "3000.00");
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
-        when(detalleRepository.findById(new DetalleVentaId("B-000001", 1))).thenReturn(Optional.of(quitada));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of(queda));
+        DetalleVenta quitada = linea(1L, 1, "P001", 2, "5500.00");
+        DetalleVenta queda = linea(1L, 2, "P002", 1, "3000.00");
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
+        when(detalleRepository.findById(new DetalleVentaId(1L, 1))).thenReturn(Optional.of(quitada));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of(queda));
 
-        VentaResponse r = service.eliminarLinea("B-000001", 1, "1001", false);
+        VentaResponse r = service.eliminarLinea(1L, 1, "1001", false);
 
         verify(detalleRepository).delete(quitada);
         assertEquals(0, new BigDecimal("3000.00").compareTo(r.getTotal()));
@@ -529,11 +558,11 @@ class VentaServiceTest {
 
     @Test
     void quitarUnaLineaInexistenteDa404() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
-        when(detalleRepository.findById(new DetalleVentaId("B-000001", 9))).thenReturn(Optional.empty());
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
+        when(detalleRepository.findById(new DetalleVentaId(1L, 9))).thenReturn(Optional.empty());
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.eliminarLinea("B-000001", 9, "1001", false));
+                () -> service.eliminarLinea(1L, 9, "1001", false));
 
         assertEquals(404, estado(e));
         verify(detalleRepository, never()).delete(any());
@@ -544,11 +573,11 @@ class VentaServiceTest {
     @Test
     void cancelarBorraLasLineasYElBorradorEnEseOrden() {
         Venta v = borrador("1001");
-        List<DetalleVenta> lineas = List.of(linea("B-000001", 1, "P001", 2, "5500.00"));
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(v));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(lineas);
+        List<DetalleVenta> lineas = List.of(linea(1L, 1, "P001", 2, "5500.00"));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(v));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(lineas);
 
-        service.cancelar("B-000001", "1001", false);
+        service.cancelar(1L, "1001", false);
 
         InOrder orden = inOrder(detalleRepository, ventaRepository);
         orden.verify(detalleRepository).deleteAll(lineas);
@@ -558,14 +587,14 @@ class VentaServiceTest {
 
     @Test
     void soloSePuedeCancelarUnBorradorPropio() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.cancelar("B-000001", "2002", false));
+                () -> service.cancelar(1L, "2002", false));
         assertEquals(403, estado(e));
 
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(venta("F-000001", "REGISTRADA", "1001")));
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(venta(327635310001L, "REGISTRADA", "1001")));
         ResponseStatusException e2 = assertThrows(ResponseStatusException.class,
-                () -> service.cancelar("F-000001", "1001", false));
+                () -> service.cancelar(327635310001L, "1001", false));
         assertEquals(400, estado(e2));
         verify(ventaRepository, never()).delete(any());
     }
@@ -576,32 +605,32 @@ class VentaServiceTest {
     void registrarAsignaElNumeroDeFacturaDescuentaElStockYBorraElBorrador() {
         Venta b = borrador("1001");
         b.setClienteDocumento("1010101010");
-        List<DetalleVenta> lineas = List.of(linea("B-000001", 1, "P001", 2, "5500.00"),
-                linea("B-000001", 2, "P002", 1, "3000.00"));
+        List<DetalleVenta> lineas = List.of(linea(1L, 1, "P001", 2, "5500.00"),
+                linea(1L, 2, "P002", 1, "3000.00"));
         Producto p1 = producto("P001", 10, true, "5500.00");
         Producto p2 = producto("P002", 5, true, "3000.00");
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(b));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(lineas);
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(b));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(lineas);
         when(productoRepository.findById("P001")).thenReturn(Optional.of(p1));
         when(productoRepository.findById("P002")).thenReturn(Optional.of(p2));
         when(consecutivoRepository.bloquear("FACTURA")).thenReturn(Optional.of(consecutivo("FACTURA", 6)));
         when(detalleRepository.save(any(DetalleVenta.class))).thenAnswer(i -> i.getArgument(0));
 
-        VentaResponse r = service.registrar("B-000001", "1001", false);
+        VentaResponse r = service.registrar(1L, "1001", false);
 
-        assertEquals("F-000007", r.getNumeroFactura());
+        assertEquals(327635310007L, r.getNumeroFactura());
         assertEquals("REGISTRADA", r.getEstado());
         assertEquals(0, new BigDecimal("14000.00").compareTo(r.getTotal()));
         assertEquals(8, p1.getStock());
         assertEquals(4, p2.getStock());
         ArgumentCaptor<Venta> venta = ArgumentCaptor.forClass(Venta.class);
         verify(ventaRepository).save(venta.capture());
-        assertEquals("F-000007", venta.getValue().getNumeroFactura());
+        assertEquals(327635310007L, venta.getValue().getNumeroFactura());
         assertEquals("1010101010", venta.getValue().getClienteDocumento());
         // Las líneas se copian con el número definitivo y el borrador desaparece (líneas antes que la venta).
         ArgumentCaptor<DetalleVenta> copias = ArgumentCaptor.forClass(DetalleVenta.class);
         verify(detalleRepository, times(2)).save(copias.capture());
-        assertEquals(List.of("F-000007", "F-000007"),
+        assertEquals(List.of(327635310007L, 327635310007L),
                 copias.getAllValues().stream().map(d -> d.getId().getNumeroFactura()).toList());
         assertEquals(List.of(1, 2), copias.getAllValues().stream().map(d -> d.getId().getLinea()).toList());
         InOrder orden = inOrder(detalleRepository, ventaRepository);
@@ -612,11 +641,11 @@ class VentaServiceTest {
 
     @Test
     void registrarUnaVentaSinProductosDa400() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001")).thenReturn(List.of());
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L)).thenReturn(List.of());
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.registrar("B-000001", "1001", false));
+                () -> service.registrar(1L, "1001", false));
 
         assertEquals(400, estado(e));
         verifyNoInteractions(consecutivoRepository);
@@ -625,13 +654,13 @@ class VentaServiceTest {
     @Test
     void registrarSinStockDa400NoGastaNumeroDeFacturaNiBorraElBorrador() {
         Venta b = borrador("1001");
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(b));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001"))
-                .thenReturn(List.of(linea("B-000001", 1, "P001", 5, "5500.00")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(b));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L))
+                .thenReturn(List.of(linea(1L, 1, "P001", 5, "5500.00")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 3, true, "5500.00")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.registrar("B-000001", "1001", false));
+                () -> service.registrar(1L, "1001", false));
 
         assertEquals(400, estado(e));
         assertEquals("EN_PROCESO", b.getEstado());
@@ -643,13 +672,13 @@ class VentaServiceTest {
 
     @Test
     void registrarConUnProductoInactivoDa400() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("B-000001"))
-                .thenReturn(List.of(linea("B-000001", 1, "P001", 1, "5500.00")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(1L))
+                .thenReturn(List.of(linea(1L, 1, "P001", 1, "5500.00")));
         when(productoRepository.findById("P001")).thenReturn(Optional.of(producto("P001", 10, false, "5500.00")));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.registrar("B-000001", "1001", false));
+                () -> service.registrar(1L, "1001", false));
 
         assertEquals(400, estado(e));
         verify(productoRepository, never()).save(any());
@@ -657,7 +686,7 @@ class VentaServiceTest {
 
     // ---- buscar ventas ----
 
-    private Venta registrada(String numero, String cajero, String total, String estado) {
+    private Venta registrada(long numero, String cajero, String total, String estado) {
         Venta v = venta(numero, estado, cajero);
         v.setTotal(new BigDecimal(total));
         return v;
@@ -752,7 +781,7 @@ class VentaServiceTest {
         when(ventaRepository.sumarIngresos(any(), any(), any(), any(), any(), any())).thenReturn(new BigDecimal("86000.00"));
         List<Venta> mostradas = new ArrayList<>();
         for (int i = 0; i < VentaService.MAX_RESULTADOS; i++) {
-            mostradas.add(registrada("F-" + i, "1001", "1000.00", "REGISTRADA"));
+            mostradas.add(registrada(327635310000L + i, "1001", "1000.00", "REGISTRADA"));
         }
         when(ventaRepository.buscar(any(), any(), any(), any(), any(), any(), any(Pageable.class))).thenReturn(mostradas);
 
@@ -779,7 +808,7 @@ class VentaServiceTest {
     // venta. La lista le muestra solo el documento enmascarado.
     @Test
     void laListaNoRevelaAlCajeroQuienEsElClienteYAlAdminSi() {
-        Venta v = registrada("F-000002", "1001", "48000.00", "REGISTRADA");
+        Venta v = registrada(327635310002L, "1001", "48000.00", "REGISTRADA");
         v.setClienteDocumento("1010101010");
         when(ventaRepository.contar(any(), any(), any(), any(), any(), any())).thenReturn(1L);
         when(ventaRepository.buscar(any(), any(), any(), any(), any(), any(), any(Pageable.class))).thenReturn(List.of(v));
@@ -799,7 +828,7 @@ class VentaServiceTest {
     void elConsumidorFinalSiSeMuestraEnLaListaDelCajero() {
         when(ventaRepository.contar(any(), any(), any(), any(), any(), any())).thenReturn(1L);
         when(ventaRepository.buscar(any(), any(), any(), any(), any(), any(), any(Pageable.class)))
-                .thenReturn(List.of(registrada("F-000003", "1001", "38000.00", "REGISTRADA")));
+                .thenReturn(List.of(registrada(327635310003L, "1001", "38000.00", "REGISTRADA")));
 
         var fila = service.buscar(null, null, null, null, null, null, "1001", false).getVentas().get(0);
 
@@ -810,7 +839,7 @@ class VentaServiceTest {
 
     @Test
     void unaNotaDePedidoDeUnContactoSeMuestraEnmascaradaAlCajero() {
-        Venta v = registrada("F-000004", "1001", "9000.00", "REGISTRADA");
+        Venta v = registrada(327635310004L, "1001", "9000.00", "REGISTRADA");
         v.setEsPedido(true);
         v.setContactoDocumento("40111222");
         when(ventaRepository.contar(any(), any(), any(), any(), any(), any())).thenReturn(1L);
@@ -845,11 +874,11 @@ class VentaServiceTest {
     // ---- RF-029 anular y RF-032 factura ----
 
     private void prepararVentaRegistrada() {
-        Venta v = venta("F-000001", "REGISTRADA", "1001");
+        Venta v = venta(327635310001L, "REGISTRADA", "1001");
         v.setTotal(new BigDecimal("11000"));
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(v));
-        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea("F-000001")).thenReturn(List.of(
-                linea("F-000001", 1, "0001", 2, "5500")));
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(v));
+        when(detalleRepository.findByIdNumeroFacturaOrderByIdLinea(327635310001L)).thenReturn(List.of(
+                linea(327635310001L, 1, "0001", 2, "5500")));
     }
 
     @Test
@@ -858,7 +887,7 @@ class VentaServiceTest {
         Producto p = producto("0001", 8, true, "5500");
         when(productoRepository.findById("0001")).thenReturn(Optional.of(p));
 
-        VentaResponse r = service.anular("F-000001", "  Error del cajero  ", "9000");
+        VentaResponse r = service.anular(327635310001L, "  Error del cajero  ", "9000");
 
         assertEquals(10, p.getStock());
         assertEquals("ANULADA", r.getEstado());
@@ -870,10 +899,10 @@ class VentaServiceTest {
 
     @Test
     void anularUnaVentaYaAnuladaDa400SinTocarElStock() {
-        Venta v = venta("F-000001", "ANULADA", "1001");
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(v));
+        Venta v = venta(327635310001L, "ANULADA", "1001");
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(v));
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.anular("F-000001", "Otro motivo", "9000"));
+        var e = assertThrows(ResponseStatusException.class, () -> service.anular(327635310001L, "Otro motivo", "9000"));
 
         assertEquals(400, estado(e));
         verify(productoRepository, never()).save(any());
@@ -881,18 +910,18 @@ class VentaServiceTest {
 
     @Test
     void anularUnBorradorDa400() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.anular("B-000001", "Motivo valido", "9000"));
+        var e = assertThrows(ResponseStatusException.class, () -> service.anular(1L, "Motivo valido", "9000"));
 
         assertEquals(400, estado(e));
     }
 
     @Test
     void anularConMotivoCortoDa400SinTocarElStock() {
-        when(ventaRepository.findById("F-000001")).thenReturn(Optional.of(venta("F-000001", "REGISTRADA", "1001")));
+        when(ventaRepository.findById(327635310001L)).thenReturn(Optional.of(venta(327635310001L, "REGISTRADA", "1001")));
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.anular("F-000001", "  ab ", "9000"));
+        var e = assertThrows(ResponseStatusException.class, () -> service.anular(327635310001L, "  ab ", "9000"));
 
         assertEquals(400, estado(e));
         verify(productoRepository, never()).save(any());
@@ -900,18 +929,18 @@ class VentaServiceTest {
 
     @Test
     void anularUnaVentaInexistenteDa404() {
-        when(ventaRepository.findById("F-999999")).thenReturn(Optional.empty());
+        when(ventaRepository.findById(327635319999L)).thenReturn(Optional.empty());
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.anular("F-999999", "Motivo valido", "9000"));
+        var e = assertThrows(ResponseStatusException.class, () -> service.anular(327635319999L, "Motivo valido", "9000"));
 
         assertEquals(404, estado(e));
     }
 
     @Test
     void laFacturaDeUnBorradorDa400() {
-        when(ventaRepository.findById("B-000001")).thenReturn(Optional.of(borrador("1001")));
+        when(ventaRepository.findById(1L)).thenReturn(Optional.of(borrador("1001")));
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.factura("B-000001", "1001", false));
+        var e = assertThrows(ResponseStatusException.class, () -> service.factura(1L, "1001", false));
 
         assertEquals(400, estado(e));
     }
@@ -921,11 +950,11 @@ class VentaServiceTest {
         prepararVentaRegistrada();
         when(productoRepository.findAllById(any())).thenReturn(List.of(producto("0001", 8, true, "5500")));
 
-        VentaResponse r = service.factura("F-000001", "1001", false);
+        VentaResponse r = service.factura(327635310001L, "1001", false);
         assertEquals(1, r.getLineas().size());
         assertEquals(new BigDecimal("11000"), r.getTotal());
 
-        var e = assertThrows(ResponseStatusException.class, () -> service.factura("F-000001", "2002", false));
+        var e = assertThrows(ResponseStatusException.class, () -> service.factura(327635310001L, "2002", false));
         assertEquals(404, estado(e));
     }
 }

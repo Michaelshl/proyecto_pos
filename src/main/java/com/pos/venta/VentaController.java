@@ -26,7 +26,7 @@ public class VentaController {
         this.ventaService = ventaService;
     }
 
-    // RF-025: crea el borrador (cliente opcional; sin cliente es Consumidor final) y devuelve su número (B-000001).
+    // RF-025: crea el borrador (cliente opcional; sin cliente es Consumidor final) y devuelve su número.
     @PostMapping
     public ResponseEntity<VentaResponse> crear(@Valid @RequestBody(required = false) VentaCrearRequest request,
                                                Authentication authentication) {
@@ -53,19 +53,19 @@ public class VentaController {
 
     // RF-030: consultar una venta por su número.
     @GetMapping("/{numero}")
-    public ResponseEntity<VentaResponse> consultar(@PathVariable String numero, Authentication authentication) {
+    public ResponseEntity<VentaResponse> consultar(@PathVariable Long numero, Authentication authentication) {
         return ResponseEntity.ok(ventaService.consultar(numero, authentication.getName(), esAdmin(authentication)));
     }
 
     // RF-032: la factura de una venta registrada o anulada.
     @GetMapping("/{numero}/factura")
-    public ResponseEntity<VentaResponse> factura(@PathVariable String numero, Authentication authentication) {
+    public ResponseEntity<VentaResponse> factura(@PathVariable Long numero, Authentication authentication) {
         return ResponseEntity.ok(ventaService.factura(numero, authentication.getName(), esAdmin(authentication)));
     }
 
     // RF-029: anular una venta registrada, con motivo. Solo el administrador (SecurityConfig).
     @PostMapping("/{numero}/anular")
-    public ResponseEntity<VentaResponse> anular(@PathVariable String numero,
+    public ResponseEntity<VentaResponse> anular(@PathVariable Long numero,
                                                 @Valid @RequestBody VentaAnularRequest request,
                                                 Authentication authentication) {
         return ResponseEntity.ok(ventaService.anular(numero, request.getMotivo(), authentication.getName()));
@@ -73,14 +73,14 @@ public class VentaController {
 
     // Cancelar el borrador: no queda nada guardado.
     @DeleteMapping("/{numero}")
-    public ResponseEntity<Void> cancelar(@PathVariable String numero, Authentication authentication) {
+    public ResponseEntity<Void> cancelar(@PathVariable Long numero, Authentication authentication) {
         ventaService.cancelar(numero, authentication.getName(), esAdmin(authentication));
         return ResponseEntity.noContent().build();
     }
 
     // RF-026: agregar un producto al borrador.
     @PostMapping("/{numero}/productos")
-    public ResponseEntity<VentaResponse> agregarProducto(@PathVariable String numero,
+    public ResponseEntity<VentaResponse> agregarProducto(@PathVariable Long numero,
                                                          @Valid @RequestBody LineaVentaRequest request,
                                                          Authentication authentication) {
         return ResponseEntity.ok(ventaService.agregarProducto(numero, request,
@@ -89,16 +89,16 @@ public class VentaController {
 
     // RF-027: quitar una línea del borrador.
     @DeleteMapping("/{numero}/productos/{linea}")
-    public ResponseEntity<VentaResponse> eliminarLinea(@PathVariable String numero,
+    public ResponseEntity<VentaResponse> eliminarLinea(@PathVariable Long numero,
                                                        @PathVariable int linea,
                                                        Authentication authentication) {
         return ResponseEntity.ok(ventaService.eliminarLinea(numero, linea,
                 authentication.getName(), esAdmin(authentication)));
     }
 
-    // RF-025: registrar la venta: descuenta el stock y le asigna su número de factura (F-000001).
+    // RF-025: registrar la venta: descuenta el stock y le asigna su número de factura (327635310001).
     @PostMapping("/{numero}/registrar")
-    public ResponseEntity<VentaResponse> registrar(@PathVariable String numero, Authentication authentication) {
+    public ResponseEntity<VentaResponse> registrar(@PathVariable Long numero, Authentication authentication) {
         return ResponseEntity.ok(ventaService.registrar(numero, authentication.getName(), esAdmin(authentication)));
     }
 

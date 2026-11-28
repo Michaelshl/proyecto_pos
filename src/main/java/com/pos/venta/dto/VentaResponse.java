@@ -10,7 +10,7 @@ import java.util.List;
 @Data
 @Builder
 public class VentaResponse {
-    private String numeroFactura;
+    private Long numeroFactura;
     private LocalDateTime fecha;
     private String estado;
     private BigDecimal total;
@@ -36,6 +36,8 @@ public class VentaResponse {
     private LocalDateTime fechaAnulacion;
     private String anuladoPor;
     private List<LineaVentaResponse> lineas;
+    // Imagen del código QR de la factura (data:image/png). Un borrador todavía no tiene.
+    private String qr;
     // Avisos que no impiden la operación (por ejemplo, stock insuficiente al agregar un producto, RF-026).
     private List<String> advertencias;
 }

@@ -590,7 +590,7 @@
         {
           "name": "Crear venta: borrador con número propio y Consumidor final (RF-025)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('201, borrador B-, en proceso y de Consumidor final', () => { pm.response.to.have.status(201); const j = pm.response.json(); pm.expect(j.estado).to.eql('EN_PROCESO'); pm.expect(j.numeroFactura).to.match(/^B-\\d{6}$/); pm.expect(j.consumidorFinal).to.eql(true); pm.expect(j.clienteNombre).to.eql('Consumidor final'); pm.expect(j.clienteDocumento).to.eql('222222222222'); pm.collectionVariables.set('borrador', j.numeroFactura); });"
+            "pm.test('201, borrador en proceso y de Consumidor final', () => { pm.response.to.have.status(201); const j = pm.response.json(); pm.expect(j.estado).to.eql('EN_PROCESO'); pm.expect(j.numeroFactura).to.be.a('number'); pm.expect(j.consumidorFinal).to.eql(true); pm.expect(j.clienteNombre).to.eql('Consumidor final'); pm.expect(j.clienteDocumento).to.eql('222222222222'); pm.collectionVariables.set('borrador', j.numeroFactura); });"
           ] } }],
           "request": {
             "method": "POST",
@@ -650,7 +650,7 @@
         {
           "name": "Consultar el borrador (RF-030)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200, en proceso y con su detalle', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.numeroFactura).to.eql(pm.collectionVariables.get('borrador')); pm.expect(j.estado).to.eql('EN_PROCESO'); pm.expect(j.lineas.length).to.eql(1); });"
+            "pm.test('200, en proceso y con su detalle', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(String(j.numeroFactura)).to.eql(String(pm.collectionVariables.get('borrador'))); pm.expect(j.estado).to.eql('EN_PROCESO'); pm.expect(j.lineas.length).to.eql(1); });"
           ] } }],
           "request": {
             "method": "GET",
@@ -692,7 +692,7 @@
         {
           "name": "Registrar la venta: recibe su número de factura (RF-025)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200, registrada y con número de factura F-', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.estado).to.eql('REGISTRADA'); pm.expect(j.numeroFactura).to.match(/^F-\\d{6}$/); pm.collectionVariables.set('factura', j.numeroFactura); pm.collectionVariables.set('ultimos4', j.numeroFactura.slice(-4)); });"
+            "pm.test('200, registrada: tienda 32 + código postal 763531 + consecutivo', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.estado).to.eql('REGISTRADA'); pm.expect(String(j.numeroFactura)).to.match(/^32763531\\d{4,}$/); pm.collectionVariables.set('factura', j.numeroFactura); pm.collectionVariables.set('ultimos4', String(j.numeroFactura).slice(-4)); });"
           ] } }],
           "request": {
             "method": "POST",
@@ -712,7 +712,7 @@
         {
           "name": "Consultar la factura registrada (RF-030)",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200, registrada y con su línea', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.numeroFactura).to.eql(pm.collectionVariables.get('factura')); pm.expect(j.estado).to.eql('REGISTRADA'); pm.expect(j.lineas.length).to.eql(1); });"
+            "pm.test('200, registrada y con su línea', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(String(j.numeroFactura)).to.eql(String(pm.collectionVariables.get('factura'))); pm.expect(j.estado).to.eql('REGISTRADA'); pm.expect(j.lineas.length).to.eql(1); });"
           ] } }],
           "request": {
             "method": "GET",
@@ -722,7 +722,7 @@
         {
           "name": "Buscar por los últimos 4 dígitos de la factura",
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200 y aparece la factura', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().ventas.map(v => v.numeroFactura)).to.include(pm.collectionVariables.get('factura')); });"
+            "pm.test('200 y aparece la factura', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().ventas.map(v => String(v.numeroFactura))).to.include(String(pm.collectionVariables.get('factura'))); });"
           ] } }],
           "request": {
             "method": "GET",
@@ -756,7 +756,7 @@
           ] } }],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/ventas/F-999999"
+            "url": "{{baseUrl}}/api/ventas/327635319999"
           }
         },
         {

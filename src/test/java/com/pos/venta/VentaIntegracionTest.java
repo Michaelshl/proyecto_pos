@@ -60,9 +60,9 @@ class VentaIntegracionTest {
                         .content(cuerpo))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.estado").value("EN_PROCESO"))
-                .andExpect(jsonPath("$.numeroFactura").value(startsWith("B-")))
+                .andExpect(jsonPath("$.numeroFactura").isNumber())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(respuesta, "$.numeroFactura");
+        return String.valueOf((Object) JsonPath.read(respuesta, "$.numeroFactura"));
     }
 
     private String crearBorrador(RequestPostProcessor usuario) throws Exception {
@@ -82,9 +82,11 @@ class VentaIntegracionTest {
         String respuesta = mockMvc.perform(post("/api/ventas/" + borrador + "/registrar").with(usuario))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("REGISTRADA"))
-                .andExpect(jsonPath("$.numeroFactura").value(startsWith("F-")))
+                .andExpect(jsonPath("$.numeroFactura").isNumber())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(respuesta, "$.numeroFactura");
+        String factura = String.valueOf((Object) JsonPath.read(respuesta, "$.numeroFactura"));
+        org.junit.jupiter.api.Assertions.assertTrue(factura.matches("32763531\\d{4,}"), factura);
+        return factura;
     }
 
     private int stockDe(String codigo) throws Exception {
@@ -94,16 +96,16 @@ class VentaIntegracionTest {
     }
 
     private long numero(String factura) {
-        return Long.parseLong(factura.substring(2));
+        return Long.parseLong(factura);
     }
 
     @Test
     void sinTokenDa401() throws Exception {
         mockMvc.perform(post("/api/ventas").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/ventas/F-000001")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/ventas/327635310001")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/ventas")).andExpect(status().isUnauthorized());
-        mockMvc.perform(delete("/api/ventas/B-000001")).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/ventas/1")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -275,7 +277,7 @@ class VentaIntegracionTest {
     void registrarSinProductosYConsultarInexistenteFallan() throws Exception {
         String borrador = crearBorrador(CAJERO);
         mockMvc.perform(post("/api/ventas/" + borrador + "/registrar").with(CAJERO)).andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/ventas/F-999999").with(CAJERO)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/ventas/327635319999").with(CAJERO)).andExpect(status().isNotFound());
     }
 
     @Test
@@ -381,13 +383,13 @@ class VentaIntegracionTest {
         // Últimos 4 dígitos de la factura: el cajero la encuentra porque es suya...
         mockMvc.perform(get("/api/ventas").with(CAJERO).param("texto", ultimos4))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ventas[?(@.numeroFactura=='" + facturaCaja1 + "')]").isNotEmpty());
+                .andExpect(jsonPath("$.ventas[?(@.numeroFactura==" + facturaCaja1 + ")]").isNotEmpty());
         // ...pero no encuentra la del otro cajero, ni siquiera con su número completo.
         mockMvc.perform(get("/api/ventas").with(CAJERO).param("texto", facturaCaja2))
                 .andExpect(jsonPath("$.total").value(0));
         // El administrador ve las dos.
         mockMvc.perform(get("/api/ventas").with(ADMIN).param("texto", facturaCaja2))
-                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(facturaCaja2));
+                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(Long.parseLong(facturaCaja2)));
 
         // Por documento del cliente: la lista no dice quién es (documento enmascarado); el admin sí lo ve.
         mockMvc.perform(get("/api/ventas").with(CAJERO).param("texto", "7100091"))
@@ -425,7 +427,7 @@ class VentaIntegracionTest {
         String factura = registrar(borrador, CAJERO);
 
         mockMvc.perform(get("/api/ventas").with(CAJERO).param("texto", "7100131"))
-                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(factura))
+                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(Long.parseLong(factura)))
                 .andExpect(jsonPath("$.ventas[0].clienteNombre").doesNotExist())
                 .andExpect(jsonPath("$.ventas[0].clienteDocumento").value("71******31"));
         mockMvc.perform(get("/api/ventas").with(ADMIN).param("texto", "7100131"))
@@ -463,7 +465,7 @@ class VentaIntegracionTest {
         String factura = registrar(borrador, CAJERO);
         mockMvc.perform(get("/api/ventas").with(ADMIN).param("producto", "0007101").param("cajero", "caja1")
                         .param("estado", "REGISTRADA"))
-                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(factura));
+                .andExpect(jsonPath("$.ventas[0].numeroFactura").value(Long.parseLong(factura)));
         mockMvc.perform(get("/api/ventas").with(ADMIN).param("producto", "0007101").param("cajero", "caja2"))
                 .andExpect(jsonPath("$.total").value(0));
         mockMvc.perform(get("/api/ventas").with(ADMIN).param("estado", "EN_PROCESO"))
@@ -537,7 +539,7 @@ class VentaIntegracionTest {
 
         mockMvc.perform(get("/api/ventas").param("estado", "ANULADA").with(ADMIN))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ventas[?(@.numeroFactura=='" + factura + "')]").exists());
+                .andExpect(jsonPath("$.ventas[?(@.numeroFactura==" + factura + ")]").exists());
     }
 
     @Test
@@ -558,10 +560,11 @@ class VentaIntegracionTest {
 
         mockMvc.perform(get("/api/ventas/" + factura + "/factura").with(CAJERO))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.numeroFactura").value(factura))
+                .andExpect(jsonPath("$.numeroFactura").value(Long.parseLong(factura)))
                 .andExpect(jsonPath("$.estado").value("REGISTRADA"))
                 .andExpect(jsonPath("$.total").value(4000.0))
-                .andExpect(jsonPath("$.lineas.length()").value(1));
+                .andExpect(jsonPath("$.lineas.length()").value(1))
+                .andExpect(jsonPath("$.qr").value(startsWith("data:image/png;base64,")));
         mockMvc.perform(get("/api/ventas/" + factura + "/factura").with(OTRO_CAJERO)).andExpect(status().isNotFound());
 
         anular(factura, ADMIN, "{\"motivo\":\"Devolucion total\"}", 200);
@@ -569,5 +572,26 @@ class VentaIntegracionTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("ANULADA"))
                 .andExpect(jsonPath("$.motivoAnulacion").value("Devolucion total"));
+    }
+
+    // ---- número de factura numérico ----
+
+    @Test
+    void seBuscaPorLosCuatroUltimosDigitosDeLaFactura() throws Exception {
+        prepararCatalogo();
+        crearProducto("0007301", 10, "2000");
+        String borrador = crearBorrador(CAJERO);
+        agregar(borrador, CAJERO, "0007301", 1, 200);
+        String factura = registrar(borrador, CAJERO);
+
+        mockMvc.perform(get("/api/ventas").with(ADMIN).param("texto", factura.substring(factura.length() - 4)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ventas[?(@.numeroFactura==" + factura + ")]").isNotEmpty());
+    }
+
+    @Test
+    void unNumeroDeVentaConLetrasDa400() throws Exception {
+        mockMvc.perform(get("/api/ventas/F-000001").with(ADMIN)).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/ventas/abc/factura").with(ADMIN)).andExpect(status().isBadRequest());
     }
 }

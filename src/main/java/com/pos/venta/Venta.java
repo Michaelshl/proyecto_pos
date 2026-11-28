@@ -16,10 +16,11 @@ import java.time.LocalDateTime;
 @Table(name = "ventas")
 public class Venta {
 
-    // Un borrador lleva un número propio (B-000001); la factura (F-000001) solo se asigna al registrar la venta.
+    // Un borrador lleva el número corto de su contador; el número de factura (tienda + código postal + consecutivo,
+    // por ejemplo 327635310001) solo se asigna al registrar la venta.
     @Id
-    @Column(name = "numero_factura", length = 20)
-    private String numeroFactura;
+    @Column(name = "numero_factura")
+    private Long numeroFactura;
 
     // Fecha de creación del borrador; la venta registrada lleva la fecha del momento en que se registró.
     @Column(nullable = false)
