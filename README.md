@@ -6,7 +6,7 @@ Backend de un sistema de punto de venta para comercio minorista. Proyecto de Des
 
 ## Tecnologías
 
-Java 17 · Spring Boot 3.5 · Spring Security 6 · Spring Data JPA (Hibernate) · JWT (jjwt 0.12.6) · MySQL 8 · Lombok · springdoc-openapi (Swagger UI)
+Java 17 · Spring Boot 3.5 · Spring Security 6 · Spring Data JPA (Hibernate) · JWT (jjwt 0.12.6) · MySQL 8 · Lombok · springdoc-openapi (Swagger UI) · ZXing 3.5.3 (código QR)
 
 ## Requisitos
 
@@ -97,10 +97,10 @@ Authorization: Bearer <token>
 | `PUT /api/clientes/{numeroDocumento}` | RF-021 | ADMIN y CAJERO |
 | `GET /api/clientes?q=` | RF-023 (listar, con total) y RF-022 (buscar por documento, nombre o apellido; sin `q` lista todos) | ADMIN y CAJERO |
 | `GET /api/clientes/{numeroDocumento}` | RF-022 (consulta por documento) | ADMIN y CAJERO |
-| `POST /api/ventas` | RF-025: crea el **borrador** (número `B-000001`); cliente opcional. Sin cliente, o con un documento que no está registrado, es de Consumidor final (222222222222); en el segundo caso avisa «El cliente no se encuentra registrado» y no guarda ese documento. Con `notaPedido` la cédula es obligatoria (ver *Nota de pedido*) | ADMIN y CAJERO |
+| `POST /api/ventas` | RF-025: crea el **borrador** (con un número corto que no se muestra); cliente opcional. Sin cliente, o con un documento que no está registrado, es de Consumidor final (222222222222); en el segundo caso avisa «El cliente no se encuentra registrado» y no guarda ese documento. Con `notaPedido` la cédula es obligatoria (ver *Nota de pedido*) | ADMIN y CAJERO |
 | `POST /api/ventas/{numero}/productos` | RF-026: agrega un producto al borrador (avisa si el stock no alcanza; un inactivo da 400) | ADMIN y CAJERO |
 | `DELETE /api/ventas/{numero}/productos/{linea}` | RF-027: quita una línea del borrador | ADMIN y CAJERO |
-| `POST /api/ventas/{numero}/registrar` | RF-025: registra la venta: descuenta el stock (todo o nada), le asigna el número de factura (`F-000001`) y borra el borrador | ADMIN y CAJERO |
+| `POST /api/ventas/{numero}/registrar` | RF-025: registra la venta: descuenta el stock (todo o nada), le asigna el número de factura (`327635310001`) y borra el borrador | ADMIN y CAJERO |
 | `DELETE /api/ventas/{numero}` | Cancela el borrador: no queda nada guardado | ADMIN y CAJERO |
 | `GET /api/ventas/{numero}` | RF-030: detalle de una venta. El cajero solo ve las suyas y con los datos de contacto del cliente enmascarados | ADMIN y CAJERO |
 | `GET /api/ventas?texto=&desde=&hasta=&producto=` | RF-031 y búsqueda: ventas registradas o anuladas por los últimos dígitos de la factura, el documento del cliente o la cédula de un contacto, por fechas o por producto. Trae las 200 más recientes y el total y los ingresos de TODAS las que cumplen. El administrador también filtra por `estado` y `cajero`; el cajero solo busca entre las suyas, en rangos de a lo más un año, y la lista no le dice quién es el cliente (documento enmascarado) | ADMIN y CAJERO |
@@ -125,9 +125,11 @@ Todos los errores responden con el mismo formato:
 
 Así, sacar unidades no se puede declarar como una compra. Además queda quién lo hizo y cuándo en `ajustes_stock`, y las salidas y los ajustes grandes generan una alerta (WARN) en el log de auditoría. Los ajustes anteriores a la `V4` quedan como `SIN_CLASIFICAR`.
 
-**Ventas (Sprint 3).** Una venta empieza como **borrador** con su propio número (`B-000001`) y no toca el stock. Al **registrarla** recibe el número de factura (`F-000001`, así no quedan huecos por borradores abandonados), se descuenta el stock de todos sus productos en una sola transacción (si uno falla, no cambia nada) y el borrador desaparece. Un borrador que se cancela, o del que se sale de la pantalla (cerrar sesión, cerrar la página), se borra; si no llega la petición, el servidor borra todos al arrancar y, cada 10 minutos, los de más de 30 minutos. Sin cliente, la venta es de *Consumidor final* (documento `222222222222`, sin crear un cliente en la base). El cajero solo ve y modifica sus ventas; su vista de los datos de contacto del cliente (correo, y teléfono y dirección en una nota de pedido) va **enmascarada** desde el servidor (`an****es@correo.test`, `315*******`); solo el administrador los ve completos.
+**Ventas (Sprint 3).** Una venta empieza como **borrador** con un número corto propio y no toca el stock. Al **registrarla** recibe el número de factura (`327635310001`, así no quedan huecos por borradores abandonados), se descuenta el stock de todos sus productos en una sola transacción (si uno falla, no cambia nada) y el borrador desaparece. Un borrador que se cancela, o del que se sale de la pantalla (cerrar sesión, cerrar la página), se borra; si no llega la petición, el servidor borra todos al arrancar y, cada 10 minutos, los de más de 30 minutos. Sin cliente, la venta es de *Consumidor final* (documento `222222222222`, sin crear un cliente en la base). El cajero solo ve y modifica sus ventas; su vista de los datos de contacto del cliente (correo, y teléfono y dirección en una nota de pedido) va **enmascarada** desde el servidor (`an****es@correo.test`, `315*******`); solo el administrador los ve completos.
 
 **Nota de pedido y contactos de pedido.** En una nota de pedido la **cédula es obligatoria**. Si es de un cliente registrado, la venta queda a su nombre. Si no, queda a nombre de un **contacto de pedido** (`contactos_pedido`, llave: la cédula): la primera vez se exigen celular, nombre, correo y dirección, y en los siguientes pedidos basta la cédula. **No** son clientes para facturación: la factura sale a *Consumidor final* y aparte muestra los datos de entrega. El cajero ve la cédula, el celular, el correo y la dirección enmascarados en la factura; solo el administrador los ve completos.
+
+**Número de factura.** Es numérico (`BIGINT`): número de la tienda (`32`) + código postal de Palmira (`763531`) + consecutivo de al menos 4 dígitos. La primera es `327635310001`; después de `9999` el número crece, no se reinicia. La tienda y el código postal se configuran en `application.properties` (`pos.tienda.numero`, `pos.tienda.codigo-postal`). En el buscador bastan los 4 últimos dígitos. La factura impresa lleva un código QR de referencia interna con el número, la fecha y el total (no es el QR de la factura electrónica) y no muestra el cajero ni el motivo de una anulación.
 
 **Anulación y factura (RF-029 y RF-032).** Solo el administrador anula. La venta no se borra: pasa a `ANULADA` y guarda el motivo, la fecha y quién la anuló, y el stock de todos sus productos se devuelve en la misma transacción. Una venta anulada no se reactiva. La factura se ve y se imprime desde la pantalla; es un documento interno, **no** una factura electrónica ante la DIAN. Todavía no incluye medio de pago (Sprint 4) ni calcula impuestos.
 
@@ -207,16 +209,17 @@ V2__productos_y_clientes.sql productos, ajustes_stock, clientes
 V3__clientes_razon_social.sql apellido opcional y nombre de hasta 150 caracteres (razón social de un NIT)
 V4__ajustes_stock_tipo_motivo.sql  tipo de motivo (lista cerrada) en cada ajuste de stock
 V5__ventas.sql                     consecutivos (números de factura), ventas y detalle_venta
-V6__ventas_borradores_y_pedido.sql contador de borradores (B-000001) y marca de nota de pedido
+V6__ventas_borradores_y_pedido.sql contador de borradores y marca de nota de pedido
 V7__contactos_pedido.sql           contactos de pedido (quien pide sin ser cliente registrado)
 V8__contactos_pedido_por_cedula.sql la cédula pasa a ser la llave de los contactos de pedido
-V9__...                      (siguientes sprints)
+V9__numero_factura_numerico.sql    número de factura numérico (BIGINT)
+V10__...                     (siguientes cambios)
 ```
 
 Al arrancar, Flyway compara los scripts con la tabla `flyway_schema_history` de la base y ejecuta solo los que faltan, así que una base nueva o una antigua quedan al día sin borrar datos. Hibernate solo valida (`ddl-auto=validate`): si una entidad no coincide con la base, la aplicación no arranca y el mensaje dice qué columna falta.
 
 Para cambiar el esquema:
-1. Crear un archivo nuevo con el siguiente número, por ejemplo `V9__pagos.sql`. Guion bajo doble entre el número y la descripción.
+1. Crear un archivo nuevo con el siguiente número, por ejemplo `V10__pagos.sql`. Guion bajo doble entre el número y la descripción.
 2. **Nunca editar un script que ya se aplicó**: Flyway detecta el cambio y no deja arrancar. Una corrección va en un script nuevo.
 3. Actualizar la entidad JPA y el diagrama (`docs/modelo-de-datos.md`).
 
@@ -236,8 +239,8 @@ Los eventos de seguridad y las acciones sensibles salen con el nombre `AUDITORIA
 | Acceso sin sesión válida (401) y acceso denegado (403) | WARN | `Acceso denegado (403): usuario 1000000002, POST /api/productos desde 127.0.0.1` |
 | Cierre de sesión | INFO | `Cierre de sesión por 1000000002: sesión terminada` |
 | Crear usuario, rol, categoría, producto o cliente; actualizar usuario, producto o cliente; asignar rol; inactivar usuario o producto; ajustar stock | INFO | `Ajuste de stock por 1000000001: producto 100001, cantidad -5, stock nuevo 5, tipo VENCIMIENTO, motivo: Producto vencido` |
-| Iniciar, cancelar o registrar una venta; agregar o quitar un producto; registrar un contacto de pedido | INFO | `Venta registrada por 1000000002: factura F-000001, total 13500.00, 1 línea(s)` |
-| Anular una venta | WARN | `Venta anulada por 1000000001: factura F-000001, total 13500.00, stock devuelto de 1 línea(s), motivo: ...` |
+| Iniciar, cancelar o registrar una venta; agregar o quitar un producto; registrar un contacto de pedido | INFO | `Venta registrada por 1000000002: factura 327635310001, total 13500.00, 1 línea(s)` |
+| Anular una venta | WARN | `Venta anulada por 1000000001: factura 327635310001, total 13500.00, stock devuelto de 1 línea(s), motivo: ...` |
 | Borradores de venta que nadie terminó, borrados por el servidor | INFO | `Borradores de venta sin terminar borrados: 1 borrador(es)` |
 | Ajuste de stock que es una salida (cantidad negativa) o es grande (más del 20 % del stock o 50 unidades o más) | WARN | `ALERTA ajuste de stock (salida): usuario 1000000001, producto 100001, cantidad -5, ...` |
 
