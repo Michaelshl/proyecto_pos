@@ -13,6 +13,7 @@ import com.pos.venta.dto.VentaCrearRequest;
 import com.pos.venta.dto.VentaListaResponse;
 import com.pos.venta.dto.VentaResponse;
 import com.pos.venta.dto.VentaResumenResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,17 +30,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-// Ventas (Sprint 3). Una venta nace como BORRADOR (EN_PROCESO) con un número propio (B-000001) y no toca el stock.
-// Al registrarla recibe su número de factura (F-000001), se descuenta el stock de todos sus productos y el borrador
+// Ventas (Sprint 3). Una venta nace como BORRADOR (EN_PROCESO) con un número corto propio y no toca el stock.
+// Al registrarla recibe su número de factura (tienda + código postal + consecutivo: 327635310001), se descuenta el stock de todos sus productos y el borrador
 // desaparece, todo en una sola transacción: si algo falla, no cambia nada. Un borrador que se cancela, o que nadie
 // termina, se borra: no interesa conservarlo.
 @Service
 public class VentaService {
 
     static final String TIPO_FACTURA = "FACTURA";
-    static final String PREFIJO_FACTURA = "F-";
     static final String TIPO_BORRADOR = "BORRADOR";
-    static final String PREFIJO_BORRADOR = "B-";
 
     // Una venta sin cliente es de "Consumidor final" (documento genérico, sin crear un cliente falso en la base).
     static final String CONSUMIDOR_FINAL_NOMBRE = "Consumidor final";
@@ -60,10 +59,19 @@ public class VentaService {
     private final ProductoRepository productoRepository;
     private final ClienteRepository clienteRepository;
     private final ContactoPedidoRepository contactoRepository;
+    // Comienzo de todo número de factura: número de la tienda seguido del código postal.
+    private final String prefijoFactura;
 
     public VentaService(VentaRepository ventaRepository, DetalleVentaRepository detalleRepository,
                         ConsecutivoRepository consecutivoRepository, ProductoRepository productoRepository,
-                        ClienteRepository clienteRepository, ContactoPedidoRepository contactoRepository) {
+                        ClienteRepository clienteRepository, ContactoPedidoRepository contactoRepository,
+                        @Value("${pos.tienda.numero:32}") String numeroTienda,
+                        @Value("${pos.tienda.codigo-postal:763531}") String codigoPostal) {
+        if (!numeroTienda.matches("[1-9][0-9]{0,2}") || !codigoPostal.matches("[0-9]{6}")) {
+            throw new IllegalStateException(
+                    "pos.tienda.numero debe tener de 1 a 3 dígitos y pos.tienda.codigo-postal, 6 dígitos");
+        }
+        this.prefijoFactura = numeroTienda + codigoPostal;
         this.ventaRepository = ventaRepository;
         this.detalleRepository = detalleRepository;
         this.consecutivoRepository = consecutivoRepository;
@@ -94,7 +102,7 @@ public class VentaService {
                 ? contactoDePedido(escrito, request.getContacto()) : null;
 
         Venta venta = new Venta();
-        venta.setNumeroFactura(siguienteNumero(TIPO_BORRADOR, PREFIJO_BORRADOR));
+        venta.setNumeroFactura(siguienteConsecutivo(TIPO_BORRADOR));
         venta.setFecha(LocalDateTime.now());
         venta.setEstado(EstadoVenta.EN_PROCESO);
         venta.setTotal(BigDecimal.ZERO);
@@ -115,7 +123,7 @@ public class VentaService {
     // RF-030: el detalle de una venta por su número. El administrador ve cualquiera; el cajero, solo las suyas
     // (las demás responden como si no existieran).
     @Transactional(readOnly = true)
-    public VentaResponse consultar(String numero, String cedulaUsuario, boolean esAdmin) {
+    public VentaResponse consultar(Long numero, String cedulaUsuario, boolean esAdmin) {
         Venta venta = obtener(numero);
         if (!esAdmin && !venta.getCajeroCedula().equals(cedulaUsuario)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada");
@@ -218,7 +226,7 @@ public class VentaService {
     // inactivo no puede venderse (RF-017). Si el stock no alcanza solo se avisa: no se podrá registrar hasta que
     // alcance.
     @Transactional
-    public VentaResponse agregarProducto(String numero, LineaVentaRequest request,
+    public VentaResponse agregarProducto(Long numero, LineaVentaRequest request,
                                          String cedulaUsuario, boolean esAdmin) {
         Venta venta = obtenerEditable(numero, cedulaUsuario, esAdmin);
         Producto producto = productoRepository.findById(request.getCodigo().trim())
@@ -266,7 +274,7 @@ public class VentaService {
 
     // RF-027: quita una línea del borrador.
     @Transactional
-    public VentaResponse eliminarLinea(String numero, int linea, String cedulaUsuario, boolean esAdmin) {
+    public VentaResponse eliminarLinea(Long numero, int linea, String cedulaUsuario, boolean esAdmin) {
         Venta venta = obtenerEditable(numero, cedulaUsuario, esAdmin);
         DetalleVentaId id = new DetalleVentaId(venta.getNumeroFactura(), linea);
         DetalleVenta detalle = detalleRepository.findById(id)
@@ -284,7 +292,7 @@ public class VentaService {
 
     // Cancela el borrador: borra sus líneas y el borrador. No queda nada guardado.
     @Transactional
-    public void cancelar(String numero, String cedulaUsuario, boolean esAdmin) {
+    public void cancelar(Long numero, String cedulaUsuario, boolean esAdmin) {
         Venta borrador = obtenerEditable(numero, cedulaUsuario, esAdmin);
         eliminarBorrador(borrador, detalleRepository.findByIdNumeroFacturaOrderByIdLinea(borrador.getNumeroFactura()));
         Auditoria.accion("Venta cancelada", "borrador " + borrador.getNumeroFactura());
@@ -293,7 +301,7 @@ public class VentaService {
     // RF-025: registra la venta. Valida todos los productos, descuenta el stock, le asigna el número de factura
     // y borra el borrador. Todo o nada.
     @Transactional
-    public VentaResponse registrar(String numero, String cedulaUsuario, boolean esAdmin) {
+    public VentaResponse registrar(Long numero, String cedulaUsuario, boolean esAdmin) {
         Venta borrador = obtenerEditable(numero, cedulaUsuario, esAdmin);
         List<DetalleVenta> lineas = detalleRepository.findByIdNumeroFacturaOrderByIdLinea(borrador.getNumeroFactura());
         if (lineas.isEmpty()) {
@@ -319,7 +327,7 @@ public class VentaService {
 
         // El número de factura se asigna solo ahora, así no quedan huecos por borradores abandonados.
         Venta venta = new Venta();
-        venta.setNumeroFactura(siguienteNumero(TIPO_FACTURA, PREFIJO_FACTURA));
+        venta.setNumeroFactura(numeroDeFactura(siguienteConsecutivo(TIPO_FACTURA)));
         venta.setFecha(LocalDateTime.now());
         venta.setEstado(EstadoVenta.REGISTRADA);
         venta.setTotal(total(lineas));
@@ -349,7 +357,7 @@ public class VentaService {
     // cuándo, y devuelve el stock de cada producto. Una venta anulada no se puede anular de nuevo ni reactivar. La
     // anulación y la devolución del stock van en una sola transacción: si algo falla, no cambia nada.
     @Transactional
-    public VentaResponse anular(String numero, String motivo, String cedulaAdmin) {
+    public VentaResponse anular(Long numero, String motivo, String cedulaAdmin) {
         Venta venta = obtener(numero);
         if (EstadoVenta.ANULADA.equals(venta.getEstado())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -386,7 +394,7 @@ public class VentaService {
     // RF-032: la factura de una venta registrada o anulada (una anulada se marca como tal). Un borrador todavía no
     // tiene factura. Mismas reglas de acceso y de enmascarado que consultar.
     @Transactional(readOnly = true)
-    public VentaResponse factura(String numero, String cedulaUsuario, boolean esAdmin) {
+    public VentaResponse factura(Long numero, String cedulaUsuario, boolean esAdmin) {
         Venta venta = obtener(numero);
         if (EstadoVenta.EN_PROCESO.equals(venta.getEstado())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -405,9 +413,9 @@ public class VentaService {
 
     // ---- apoyo ----
 
-    // Lee el contador con bloqueo, lo aumenta y arma el número (F-000001, B-000001). Si la fila no existe (las
-    // pruebas arman la base sin Flyway), la crea.
-    private String siguienteNumero(String tipo, String prefijo) {
+    // Lee el contador con bloqueo, lo aumenta y lo devuelve. Si la fila no existe (las pruebas arman la base sin
+    // Flyway), la crea.
+    private long siguienteConsecutivo(String tipo) {
         Consecutivo consecutivo = consecutivoRepository.bloquear(tipo).orElseGet(() -> {
             Consecutivo nuevo = new Consecutivo();
             nuevo.setTipo(tipo);
@@ -416,7 +424,13 @@ public class VentaService {
         });
         consecutivo.setUltimoValor(consecutivo.getUltimoValor() + 1);
         consecutivoRepository.save(consecutivo);
-        return String.format(prefijo + "%06d", consecutivo.getUltimoValor());
+        return consecutivo.getUltimoValor();
+    }
+
+    // Tienda + código postal + consecutivo con al menos 4 dígitos. Después de 9999 el número crece: no se reinicia,
+    // porque repetiría una llave primaria.
+    private long numeroDeFactura(long consecutivo) {
+        return Long.parseLong(prefijoFactura + String.format("%04d", consecutivo));
     }
 
     // Las líneas se borran antes que la venta (clave foránea).
@@ -425,13 +439,13 @@ public class VentaService {
         ventaRepository.delete(borrador);
     }
 
-    private Venta obtener(String numero) {
-        return ventaRepository.findById(numero.trim())
+    private Venta obtener(Long numero) {
+        return ventaRepository.findById(numero)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada"));
     }
 
     // Solo se modifica un borrador, y solo quien lo creó (o un administrador).
-    private Venta obtenerEditable(String numero, String cedulaUsuario, boolean esAdmin) {
+    private Venta obtenerEditable(Long numero, String cedulaUsuario, boolean esAdmin) {
         Venta venta = obtener(numero);
         if (!EstadoVenta.EN_PROCESO.equals(venta.getEstado())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -505,6 +519,7 @@ public class VentaService {
                 .fechaAnulacion(venta.getFechaAnulacion())
                 .anuladoPor(venta.getAnuladoPor())
                 .lineas(lineasRespuesta)
+                .qr(EstadoVenta.EN_PROCESO.equals(venta.getEstado()) ? null : CodigoQr.imagen(venta))
                 .advertencias(advertencias)
                 .build();
     }

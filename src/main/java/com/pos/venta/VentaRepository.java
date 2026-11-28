@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
-public interface VentaRepository extends JpaRepository<Venta, String> {
+public interface VentaRepository extends JpaRepository<Venta, Long> {
 
     // Los filtros de la búsqueda de ventas (los borradores nunca aparecen). Todos son opcionales: el texto coincide
     // con el final del número de factura (por ejemplo sus últimos 4 dígitos), con el comienzo del documento del
@@ -20,7 +20,7 @@ public interface VentaRepository extends JpaRepository<Venta, String> {
             v.estado <> 'EN_PROCESO'
               and (:cajero is null or v.cajeroCedula = :cajero)
               and (:estado is null or v.estado = :estado)
-              and (:texto is null or v.numeroFactura like concat('%', :texto)
+              and (:texto is null or cast(v.numeroFactura as string) like concat('%', :texto)
                                   or v.clienteDocumento like concat(:texto, '%')
                                   or v.contactoDocumento like concat(:texto, '%'))
               and (:desde is null or v.fecha >= :desde)

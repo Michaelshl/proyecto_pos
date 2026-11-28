@@ -16,8 +16,8 @@ import java.io.Serializable;
 @Embeddable
 public class DetalleVentaId implements Serializable {
 
-    @Column(name = "numero_factura", length = 20)
-    private String numeroFactura;
+    @Column(name = "numero_factura")
+    private Long numeroFactura;
 
     private Integer linea;
 }
